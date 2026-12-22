@@ -1,0 +1,15 @@
+diff --git a/init/reboot.cpp b/init/reboot.cpp
+index 8380b4f..ac5398c 100644
+--- a/init/reboot.cpp
++++ b/init/reboot.cpp
+@@ -959,6 +959,10 @@ void HandlePowerctlMessage(const std::string& command) {
+         cmd = ANDROID_RB_RESTART2;
+         if (cmd_params.size() >= 2) {
+             reboot_target = cmd_params[1];
++            // DBY-W09 TWRP: normalize shell/system to empty target (same hard reset as Reboot -> System)
++            if (reboot_target == "shell" || reboot_target == "system") {
++                reboot_target = "";
++            }
+             if (reboot_target == "userspace") {
+                 LOG(INFO) << "Userspace reboot requested";
+                 userspace_reboot = true;

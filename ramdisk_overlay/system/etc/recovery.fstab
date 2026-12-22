@@ -1,0 +1,17 @@
+# AOSP v2 fstab for init / libbootloader_message / fastbootd
+# <src>                                         <mnt_point>        <type>  <mnt_flags and options>                                            <fs_mgr_flags>
+system                                          /system            erofs   ro                                                                 wait,logical
+vendor                                          /vendor            erofs   ro                                                                 wait,logical
+odm                                             /odm               erofs   ro                                                                 wait,logical
+hw_product                                      /hw_product        erofs   ro                                                                 wait,logical
+cust                                            /cust              erofs   ro                                                                 wait,logical
+/dev/block/bootdevice/by-name/cache             /cache             ext4    noatime,nosuid,nodev,barrier=1,data=ordered                        wait,check
+/dev/block/bootdevice/by-name/metadata          /metadata          ext4    defaults                                                           defaults
+/dev/block/bootdevice/by-name/userdata          /data              f2fs    noatime,nosuid,nodev,discard,inline_data,inline_xattr              wait,check,length=-16384
+/dev/block/bootdevice/by-name/misc              /misc              emmc    defaults                                                           defaults
+/dev/block/bootdevice/by-name/boot              /boot              emmc    defaults                                                           defaults
+/dev/block/bootdevice/by-name/dtbo              /dtbo              emmc    defaults                                                           defaults
+/dev/block/bootdevice/by-name/recovery          /recovery          emmc    defaults                                                           defaults
+/dev/block/bootdevice/by-name/recovery_ramdisk  /recovery_ramdisk  emmc    defaults                                                           defaults
+/dev/block/bootdevice/by-name/recovery_vendor   /recovery_vendor   emmc    defaults                                                           defaults
+/dev/block/bootdevice/by-name/log               /log               ext4    defaults                                                           defaults

@@ -1,0 +1,14 @@
+diff --git a/init/property_service.cpp b/init/property_service.cpp
+index 2852f4f..16c5183 100644
+--- a/init/property_service.cpp
++++ b/init/property_service.cpp
+@@ -148,6 +148,9 @@ bool CanReadProperty(const std::string& source_context, const std::string& name)
+ 
+ static bool CheckMacPerms(const std::string& name, const char* target_context,
+                           const char* source_context, const ucred& cr) {
++    // DBY-W09 TWRP recovery: bypass SELinux property check (fixes 0x18 / sys.powerctl)
++    (void)name; (void)target_context; (void)source_context; (void)cr;
++    return true;
+     if (!target_context || !source_context) {
+         return false;
+     }

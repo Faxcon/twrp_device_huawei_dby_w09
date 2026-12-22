@@ -1,0 +1,209 @@
+diff --git a/minuitwrp/graphics_drm.cpp b/minuitwrp/graphics_drm.cpp
+index 2b94dda..3ba1333 100644
+--- a/minuitwrp/graphics_drm.cpp
++++ b/minuitwrp/graphics_drm.cpp
+@@ -25,6 +25,8 @@
+ #include <sys/mman.h>
+ #include <sys/types.h>
+ #include <unistd.h>
++#include <poll.h>
++#include <errno.h>
+ #include <xf86drm.h>
+ #include <xf86drmMode.h>
+ 
+@@ -363,6 +365,8 @@ static void disable_non_main_crtcs(int fd,
+     }
+ }
+ 
++static bool init_dual_planes(int fd, uint32_t crtc_id);
++
+ static GRSurface* drm_init(minui_backend* backend __unused) {
+     drmModeRes *res = NULL;
+     uint32_t selected_mode;
+@@ -476,22 +480,179 @@ static GRSurface* drm_init(minui_backend* backend __unused) {
+     current_buffer = 0;
+ 
+     drm_enable_crtc(drm_fd, main_monitor_crtc, drm_surfaces[1]);
++    init_dual_planes(drm_fd, main_monitor_crtc->crtc_id);
+ 
+     return draw_buf;
+ }
+ 
++
++struct dual_plane_info {
++    uint32_t plane_id;
++    uint32_t prop_fb_id;
++    uint32_t prop_crtc_id;
++    uint32_t prop_src_x;
++    uint32_t prop_src_y;
++    uint32_t prop_src_w;
++    uint32_t prop_src_h;
++    uint32_t prop_crtc_x;
++    uint32_t prop_crtc_y;
++    uint32_t prop_crtc_w;
++    uint32_t prop_crtc_h;
++};
++
++static struct dual_plane_info dp_planes[2];
++static bool dp_ready = false;
++
++static uint32_t get_plane_prop_id(int fd, uint32_t plane_id, const char *name) {
++    drmModeObjectProperties *props = drmModeObjectGetProperties(fd, plane_id, DRM_MODE_OBJECT_PLANE);
++    if (!props) return 0;
++    uint32_t prop_id = 0;
++    for (uint32_t i = 0; i < props->count_props; i++) {
++        drmModePropertyRes *p = drmModeGetProperty(fd, props->props[i]);
++        if (p) {
++            if (strcmp(p->name, name) == 0) {
++                prop_id = p->prop_id;
++                drmModeFreeProperty(p);
++                break;
++            }
++            drmModeFreeProperty(p);
++        }
++    }
++    drmModeFreeObjectProperties(props);
++    return prop_id;
++}
++
++static bool init_dual_planes(int fd, uint32_t crtc_id) {
++    dp_ready = false;
++    drmSetClientCap(fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1);
++    if (drmSetClientCap(fd, DRM_CLIENT_CAP_ATOMIC, 1) != 0) {
++        return false;
++    }
++
++    drmModeRes *res = drmModeGetResources(fd);
++    if (!res) return false;
++    int crtc_idx = -1;
++    for (int i = 0; i < res->count_crtcs; i++) {
++        if (res->crtcs[i] == crtc_id) {
++            crtc_idx = i;
++            break;
++        }
++    }
++    drmModeFreeResources(res);
++    if (crtc_idx < 0) return false;
++
++    uint32_t crtc_mask = (1u << crtc_idx);
++    drmModePlaneRes *pres = drmModeGetPlaneResources(fd);
++    if (!pres) return false;
++
++    int found = 0;
++    for (uint32_t i = 0; i < pres->count_planes && found < 2; i++) {
++        drmModePlane *p = drmModeGetPlane(fd, pres->planes[i]);
++        if (!p) continue;
++        if (p->possible_crtcs & crtc_mask) {
++            struct dual_plane_info *dp = &dp_planes[found];
++            dp->plane_id = p->plane_id;
++            dp->prop_fb_id   = get_plane_prop_id(fd, p->plane_id, "FB_ID");
++            dp->prop_crtc_id = get_plane_prop_id(fd, p->plane_id, "CRTC_ID");
++            dp->prop_src_x   = get_plane_prop_id(fd, p->plane_id, "SRC_X");
++            dp->prop_src_y   = get_plane_prop_id(fd, p->plane_id, "SRC_Y");
++            dp->prop_src_w   = get_plane_prop_id(fd, p->plane_id, "SRC_W");
++            dp->prop_src_h   = get_plane_prop_id(fd, p->plane_id, "SRC_H");
++            dp->prop_crtc_x  = get_plane_prop_id(fd, p->plane_id, "CRTC_X");
++            dp->prop_crtc_y  = get_plane_prop_id(fd, p->plane_id, "CRTC_Y");
++            dp->prop_crtc_w  = get_plane_prop_id(fd, p->plane_id, "CRTC_W");
++            dp->prop_crtc_h  = get_plane_prop_id(fd, p->plane_id, "CRTC_H");
++            if (dp->prop_fb_id && dp->prop_crtc_id && dp->prop_src_w && dp->prop_crtc_w) {
++                found++;
++            }
++        }
++        drmModeFreePlane(p);
++    }
++    drmModeFreePlaneResources(pres);
++
++    dp_ready = (found == 2);
++    return dp_ready;
++}
++
++static int commit_dual_planes(int fd, uint32_t crtc_id, uint32_t fb_id, uint32_t w, uint32_t h) {
++    drmModeAtomicReq *req = drmModeAtomicAlloc();
++    if (!req) return -ENOMEM;
++
++    uint32_t half_w = w / 2;
++    for (int i = 0; i < 2; i++) {
++        struct dual_plane_info *dp = &dp_planes[i];
++        uint32_t x = (i == 0) ? 0 : half_w;
++        uint32_t pw = (i == 0) ? half_w : (w - half_w);
++        drmModeAtomicAddProperty(req, dp->plane_id, dp->prop_fb_id,   fb_id);
++        drmModeAtomicAddProperty(req, dp->plane_id, dp->prop_crtc_id, crtc_id);
++        drmModeAtomicAddProperty(req, dp->plane_id, dp->prop_src_x,   (uint64_t)x << 16);
++        drmModeAtomicAddProperty(req, dp->plane_id, dp->prop_src_y,   0);
++        drmModeAtomicAddProperty(req, dp->plane_id, dp->prop_src_w,   (uint64_t)pw << 16);
++        drmModeAtomicAddProperty(req, dp->plane_id, dp->prop_src_h,   (uint64_t)h << 16);
++        drmModeAtomicAddProperty(req, dp->plane_id, dp->prop_crtc_x,  x);
++        drmModeAtomicAddProperty(req, dp->plane_id, dp->prop_crtc_y,  0);
++        drmModeAtomicAddProperty(req, dp->plane_id, dp->prop_crtc_w,  pw);
++        drmModeAtomicAddProperty(req, dp->plane_id, dp->prop_crtc_h,  h);
++    }
++
++    int ret = drmModeAtomicCommit(fd, req, 0, NULL);
++    if (ret != 0) {
++        ret = drmModeAtomicCommit(fd, req, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL);
++    }
++    drmModeAtomicFree(req);
++    return ret;
++}
++
++static void page_flip_complete(__unused int fd,
++                               __unused unsigned int sequence,
++                               __unused unsigned int tv_sec,
++                               __unused unsigned int tv_usec,
++                               void *user_data) {
++    *static_cast<bool*>(user_data) = false;
++}
++
+ static GRSurface* drm_flip(minui_backend* backend __unused) {
+-    int ret;
+     memcpy(drm_surfaces[current_buffer]->base.data,
+-            draw_buf->data, draw_buf->height * draw_buf->row_bytes);
+-
++           draw_buf->data, draw_buf->height * draw_buf->row_bytes);
++
++    if (dp_ready) {
++        int dret = commit_dual_planes(drm_fd, main_monitor_crtc->crtc_id,
++                                      drm_surfaces[current_buffer]->fb_id,
++                                      draw_buf->width, draw_buf->height);
++        if (dret == 0) {
++            current_buffer = 1 - current_buffer;
++            return draw_buf;
++        }
++    }
+ 
+-    ret = drmModePageFlip(drm_fd, main_monitor_crtc->crtc_id,
+-                          drm_surfaces[current_buffer]->fb_id, 0, NULL);
++    bool ongoing_flip = true;
++    int ret = drmModePageFlip(drm_fd, main_monitor_crtc->crtc_id,
++                              drm_surfaces[current_buffer]->fb_id,
++                              DRM_MODE_PAGE_FLIP_EVENT, &ongoing_flip);
+     if (ret < 0) {
+-        printf("drmModePageFlip failed ret=%d\n", ret);
+-        return NULL;
++        printf("drmModePageFlip failed ret=%d, falling back to SetCrtc\n", ret);
++        drm_enable_crtc(drm_fd, main_monitor_crtc, drm_surfaces[current_buffer]);
++        current_buffer = 1 - current_buffer;
++        return draw_buf;
++    }
++
++    while (ongoing_flip) {
++        struct pollfd fds = {
++            .fd = drm_fd,
++            .events = POLLIN
++        };
++        if (poll(&fds, 1, 100) <= 0 || !(fds.revents & POLLIN)) {
++            break;
++        }
++        drmEventContext evctx = {
++            .version = DRM_EVENT_CONTEXT_VERSION,
++            .page_flip_handler = page_flip_complete
++        };
++        if (drmHandleEvent(drm_fd, &evctx) != 0) {
++            break;
++        }
+     }
++
+     current_buffer = 1 - current_buffer;
+     return draw_buf;
+ }

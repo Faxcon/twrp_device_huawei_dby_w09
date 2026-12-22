@@ -1,0 +1,3 @@
+on boot
+    start adbd
+    start dby_twrp_usb

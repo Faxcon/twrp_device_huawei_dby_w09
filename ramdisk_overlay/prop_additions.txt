@@ -1,0 +1,4 @@
+# prop.default / default.prop icinde asagidaki degerlerin bulundugundan emin olun:
+ro.minui.pixel_format=RGBA_8888
+ro.adb.secure=0
+ro.fastbootd.available=true

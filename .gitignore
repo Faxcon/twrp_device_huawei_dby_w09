@@ -1,0 +1,6 @@
+*.bak
+*.img
+*.gz
+prebuilt/
+out/
+__pycache__/
