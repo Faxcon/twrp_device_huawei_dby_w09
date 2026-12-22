@@ -8,7 +8,7 @@ Device tree, source patches, ramdisk overlay, and repacking script to build a fu
 
 ---
 
-## Verified Feature Matrix (`v29` + kernel `v8`)
+## Verified Feature Matrix (`v29` + kernel `v9`)
 
 | Feature | Status | Notes |
 | :--- | :---: | :--- |
@@ -174,8 +174,9 @@ export CLANG_TRIPLE=aarch64-linux-gnu-
 export HOSTCFLAGS=-fcommon
 export KCFLAGS="-Wno-error -fno-builtin-wcslen"
 
-# Place your working .config at out/.config (enable CONFIG_FRAMEBUFFER_CONSOLE=y,
-# CONFIG_PSTORE_PMSG=y, CONFIG_EROFS_FS=y, CONFIG_USB_CONFIGFS_F_MTP=y)
+# Place your working .config at out/.config (enable CONFIG_PSTORE_PMSG=y,
+# CONFIG_EROFS_FS=y, CONFIG_USB_CONFIGFS_F_MTP=y; keep CONFIG_FRAMEBUFFER_CONSOLE
+# and CONFIG_VT_HW_CONSOLE_BINDING DISABLED to avoid console_sem/thp_bus_lock deadlocks)
 make LD="aarch64-linux-gnu-ld --noinhibit-exec" -j$(nproc) O=out CC=clang Image dtbs
 gzip -9 -c out/arch/arm64/boot/Image > ~/dby_Image_rec.gz
 ```
@@ -191,7 +192,7 @@ mkbootimg \
     --tags_offset 0x00000100 --dtb_offset 0x01f00000 \
     --pagesize 4096 --header_version 2 \
     --os_version 11.0.0 --os_patch_level 2020-11 \
-    --cmdline "earlycon=msm_geni_serial,0xa90000 androidboot.hardware=qcom androidboot.console=ttyMSM0 console=tty0 androidboot.memcg=1 lpm_levels.sleep_disabled=1 video=vfb:640x400,bpp=32,memsize=3072000 msm_rtb.filter=0x237 service_locator.enable=1 androidboot.usbcontroller=a600000.dwc3 swiotlb=2048 loop.max_part=7 cgroup.memory=nokmem,nosocket reboot=panic_warm loglevel=7 unmovable_isolate1=2:256M,3:312M,4:348M buildvariant=user" \
+    --cmdline "earlycon=msm_geni_serial,0xa90000 androidboot.hardware=qcom androidboot.console=ttyMSM0 androidboot.memcg=1 lpm_levels.sleep_disabled=1 video=vfb:640x400,bpp=32,memsize=3072000 msm_rtb.filter=0x237 service_locator.enable=1 androidboot.usbcontroller=a600000.dwc3 swiotlb=2048 loop.max_part=7 cgroup.memory=nokmem,nosocket reboot=panic_warm unmovable_isolate1=2:256M,3:312M,4:348M buildvariant=user" \
     -o dby_custom_rec_kernel.img
 ```
 
@@ -251,3 +252,4 @@ If you also run a custom HarmonyOS 4.2 kernel on `boot`, make sure it is built f
 5. **Always** verify `msm_aux_codec_init` disassembly is not reduced to a single `ret` instruction when building the `4.19.157` kernel with modern Clang (`llvm-objdump -d vmlinux`).
 6. Keep `init.recovery.qcom.rc`'s `on property:sys.usb.ffs.ready=1` trigger scoped to `sys.usb.config=adb` so FastbootD (`18d1:4ee0`) works cleanly.
 7. Never wipe `/dev/block/by-name/misc` unconditionally on boot when `--fastboot` or `--sideload` is present.
+8. **Do not** leave `CONFIG_FRAMEBUFFER_CONSOLE=y`, `CONFIG_VT_HW_CONSOLE_BINDING=y`, `console=tty0`, `loglevel=7`, or `fastboot oem uart enable` active for daily use — they can deadlock `aptouch_daemon` (`thp_bus_lock`) and `suspend@1.0-service` (`pm_prepare_console` → `console_lock`) on `console_sem`, causing screen freezes, power-button lag, and `khungtaskd` panics. Keep `CONFIG_PSTORE_PMSG=y` and `ramoops@b0500000` for zero-overhead crash logs instead.
