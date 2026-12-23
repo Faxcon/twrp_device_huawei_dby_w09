@@ -74,7 +74,7 @@ mount_ro_auto() {
     local dev="$1"
     local mnt="$2"
     mkdir -p "$mnt"
-    mount -t ext4 -o ro "$dev" "$mnt" >> "$LOG" 2>&1 && return 0
+    mount -t ext4 -o ro,noload "$dev" "$mnt" >> "$LOG" 2>&1 && return 0
     mount -t erofs -o ro "$dev" "$mnt" >> "$LOG" 2>&1 && return 0
     return 1
 }
@@ -82,12 +82,32 @@ mount_ro_auto() {
 SYS_DEV=/dev/block/mapper/system
 VEN_DEV=/dev/block/mapper/vendor
 
-# Wait briefly for dynamic partition mapper nodes
+# Nothing maps the dynamic partitions in recovery until /system/bin/recovery starts, and that waits
+# for keymaster. Map system and vendor here and unmap them again below: recovery maps all of them
+# itself and stops at the first one that already exists.
+LPTOOLS=/system/bin/lptools_static
+MAPPED=""
+
+map_part() {
+    [ -e "/dev/block/mapper/$1" ] && return 0
+    pidof recovery >/dev/null 2>&1 && return 1
+    "$LPTOOLS" map "$1" >> "$LOG" 2>&1 || return 1
+    MAPPED="$MAPPED $1"
+    i=0
+    while [ ! -e "/dev/block/mapper/$1" ] && [ $i -lt 20 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+    [ -e "/dev/block/mapper/$1" ]
+}
+
 i=0
-while [ ! -e "$SYS_DEV" ] && [ $i -lt 20 ]; do
+while [ ! -e /dev/block/by-name/super ] && [ $i -lt 20 ]; do
     sleep 0.25
     i=$((i + 1))
 done
+map_part vendor || log_msg "WARN: could not map vendor"
+map_part system || log_msg "WARN: could not map system"
 
 TEMPSYS=/s
 TEMPVEN=/v
@@ -130,6 +150,16 @@ if [ -e "$SYS_DEV" ] && mount_ro_auto "$SYS_DEV" "$TEMPSYS"; then
 else
     log_msg "WARN: could not temp-mount $SYS_DEV"
 fi
+
+for part in $MAPPED; do
+    if pidof recovery >/dev/null 2>&1; then
+        log_msg "WARN: recovery is running already, leaving $part mapped"
+    elif "$LPTOOLS" unmap "$part" >> "$LOG" 2>&1; then
+        log_msg "Unmapped $part"
+    else
+        log_msg "WARN: failed to unmap $part"
+    fi
+done
 
 # Wait for /dev/qseecom before starting dby_qseecomd
 i=0

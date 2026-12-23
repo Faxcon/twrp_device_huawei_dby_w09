@@ -41,7 +41,7 @@ setup_adb_gadget() {
     echo "UDC_NOW=[$(cat /config/usb_gadget/g1/UDC 2>/dev/null)]" >> "$LOG"
 }
 
-echo "=== V29 START ===" > "$LOG"
+echo "=== V31 START ===" > "$LOG"
 stop usb_port 2>/dev/null
 killall usb_port 2>/dev/null
 

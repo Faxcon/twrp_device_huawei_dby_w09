@@ -12,7 +12,7 @@ Device tree, source patches, ramdisk overlay, and repacking script to build a fu
 
 | Feature | Status | Notes |
 | :--- | :---: | :--- |
-| Full-screen `1600×2560` GUI | Working | Fixed via dual-plane SDE atomic commit patch (see below) |
+| Full-screen `1600×2560` GUI | Working | The kernel splits the screen over two planes (see below) |
 | Backlight brightness control | Working | `/sys/class/backlight/panel0-backlight/brightness` (max hardware `3932`, default `2000`/`2500`) |
 | Touch input | Working | `aptouch_daemon` + auto-restart watchdog in `dby_twrp_usb.sh` (active across all USB modes) |
 | ADB (`recovery`) | Working | Managed by `init` (PID 1) with `0x18` property fix + cable replug watchdog |
@@ -64,10 +64,13 @@ twrp_device_huawei_dby_w09/
 ├── twrp.fstab                              # TWRP v2 format (used by TWRP GUI/PartitionManager)
 ├── patches/
 │   ├── bootable_recovery/
-│   │   └── 0001-minuitwrp-dual-plane-atomic.patch
-│   └── system_core/
-│       ├── 0001-init-checkmacperms-bypass.patch
-│       └── 0002-init-reboot-normalize-shell.patch
+│   │   ├── 0002-fscrypt-refuse-key-upgrade-overwrite.patch
+│   │   └── 0003-fscrypt-leave-rom-keys-and-storage-alone.patch
+│   ├── system_core/
+│   │   ├── 0001-init-checkmacperms-bypass.patch
+│   │   └── 0002-init-reboot-normalize-shell.patch
+│   └── system_hwservicemanager/
+│       └── 0001-allow-all-in-recovery.patch
 ├── ramdisk_overlay/
 │   ├── init.recovery.qcom.rc
 │   ├── init.recovery.service.rc
@@ -88,13 +91,10 @@ No proprietary dumps, stock images, or prebuilt binaries are tracked in this rep
 
 ## What Every Patch Fixes (and Why It Is Required)
 
-### 1. `patches/bootable_recovery/0001-minuitwrp-dual-plane-atomic.patch`
-- **Symptom without patch:** Only the top ~100–150 rows of TWRP render; the rest of the screen stays solid dark navy blue.
-- **Root cause:** The `1600×2560` 120Hz Video Mode panel requires a **584.8 MHz** pixel clock, while the SM8250 SDE core clock caps at **460 MHz**. Stock `minuitwrp` pushes the entire frame through a single SSPP plane (`plane[65]`), causing continuous `vsync:underrun`.
-- **Fix:** Splits the same framebuffer across **two atomic planes** with zero extra copy:
-  - Left half (`plane[65]`): `SRC (0, 0, 800, 2560)` → `CRTC (0, 0, 800, 2560)` (292.4 MHz < 460 MHz)
-  - Right half (`plane[85]`): `SRC (800, 0, 800, 2560)` → `CRTC (800, 0, 800, 2560)` (292.4 MHz < 460 MHz)
-  - Falls back to synchronous `drmModePageFlip` + `poll()` if atomic commit fails.
+### 1. Screen: fixed in the kernel, no TWRP patch
+- **Symptom with an older kernel:** Only the top ~100–150 rows of TWRP render; the rest of the screen stays solid dark navy blue.
+- **Root cause:** The `1600×2560` 120Hz Video Mode panel requires a **584.8 MHz** pixel clock, while one SDE plane can do at most **460 MHz**.
+- **Fix:** The recovery kernel (`recovery-permissive-split` branch, `drm/msm/sde: split the screen for legacy clients`) shows the frame of a legacy KMS client on two planes, 800 px each. The former `minuitwrp` patch is gone, so this TWRP needs that kernel.
 
 ### 2. `patches/system_core/0001-init-checkmacperms-bypass.patch`
 - **Symptom without patch:** Property writes fail with `PROP_ERROR_PERMISSION_DENIED (0x18)` (`ro.twrp.boot`, `ro.twrp.version`, `sys.powerctl`, etc.).
@@ -112,7 +112,16 @@ No proprietary dumps, stock images, or prebuilt binaries are tracked in this rep
 - **`recovery-permissive` branch (for TWRP `recovery` kernel only):**
   - The fixes above + 1 commit (`security/selinux/avc.c`: temporary permissive return in `avc_denied()`).
 
-### 5. Ramdisk Overlay (`ramdisk_overlay/`)
+### 5. `/data` decryption (LineageOS 19.1, NOT tested on the tablet yet)
+`/data` uses FBE v1 with hardware wrapped keys (`fileencryption=ice,wrappedkey`).
+- **Works only without a lock screen credential.** Android 12 keeps the key that protects the credential in keystore2 (`/data/misc/keystore/persistent.sqlite`). TWRP 11 can read only the older key files, so it cannot use a PIN, pattern or password.
+- `sbin/dby_prepdecrypt.sh` gives keymaster the ROM's Android version and patch levels. Nothing maps `super` before TWRP starts, and TWRP waits for keymaster, so the script maps `system` and `vendor` with `lptools_static` and unmaps them again.
+- `patches/system_hwservicemanager/0001`: Huawei's recovery policy does not let anyone register keymaster 4.0. `hwservicemanager` makes that check itself, so a permissive kernel does not help.
+- `patches/bootable_recovery/0002` and `0003`: TWRP only reads the ROM's keys. It never upgrades, creates, renames or deletes one, and does not change modes or SELinux labels in the user storage.
+- The recovery images carry the same OS version and patch level as the ROM's `boot` image (`12.1.0`, `2022-09`).
+- `scripts/stage_crypto_blobs.sh` copies the closed files from an extracted stock `vendor`. They are not part of this repository.
+
+### 6. Ramdisk Overlay (`ramdisk_overlay/`)
 - **`system/etc/recovery.fstab` vs `system/etc/twrp.fstab` split:**
   - `libbootloader_message` (`init` and `recovery`) and `fastbootd` call `ReadDefaultFstab()`, which reads `/etc/recovery.fstab` in **AOSP v2 format**. Keeping TWRP v2 format there broke `/misc` BCB writes (`reboot recovery`, `reboot fastboot`) and prevented `fastbootd` from seeing logical partitions.
   - Moving TWRP's format to `/etc/twrp.fstab` lets TWRP load it first (`twrp.cpp`), while `init` and `fastbootd` get a valid AOSP v2 `/etc/recovery.fstab`.
@@ -154,16 +163,17 @@ Exact upstream commits verified for this port:
 ```bash
 git clone https://github.com/Faxcon/twrp_device_huawei_dby_w09.git device/huawei/dby_w09
 
-git -C bootable/recovery apply "$PWD/device/huawei/dby_w09/patches/bootable_recovery/0001-minuitwrp-dual-plane-atomic.patch"
+git -C bootable/recovery apply "$PWD"/device/huawei/dby_w09/patches/bootable_recovery/*.patch
+git -C system/hwservicemanager apply "$PWD/device/huawei/dby_w09/patches/system_hwservicemanager/0001-allow-all-in-recovery.patch"
 git -C system/core apply "$PWD/device/huawei/dby_w09/patches/system_core/0001-init-checkmacperms-bypass.patch"
 git -C system/core apply "$PWD/device/huawei/dby_w09/patches/system_core/0002-init-reboot-normalize-shell.patch"
 ```
 
 ### 3. Build the Recovery Kernel (`recovery` partition, `sda19`)
-Clone the kernel fork on the **`recovery-permissive`** branch (use **`harmonyos-stock`** if building a normal HarmonyOS `boot` kernel without the temporary `avc.c` bypass):
+Clone the kernel fork on the **`recovery-permissive-split`** branch (use **`harmonyos-stock`** if building a normal HarmonyOS `boot` kernel without the temporary `avc.c` bypass):
 
 ```bash
-git clone -b recovery-permissive https://github.com/Faxcon/dby-w09-4.0.git ~/dby-w09-4.0
+git clone -b recovery-permissive-split https://github.com/Faxcon/dby-w09-4.0.git ~/dby-w09-4.0
 cd ~/dby-w09-4.0
 
 export ARCH=arm64
@@ -204,7 +214,7 @@ cd ~/twrp
 export ALLOW_MISSING_DEPENDENCIES=true
 source build/envsetup.sh
 lunch twrp_dby_w09-eng
-mka -j$(nproc) recoveryimage init_second_stage.recovery libminuitwrp
+mka -j$(nproc) recoveryimage init_second_stage.recovery libminuitwrp libtwrpfscrypt hwservicemanager lptools_static
 ```
 
 ### 5. Stage, Apply Overlay & Repack `recovery_ramdisk` (`sda20`)
@@ -212,13 +222,18 @@ mka -j$(nproc) recoveryimage init_second_stage.recovery libminuitwrp
 cp -a out/target/product/dby_w09/recovery/root ~/twrp_rd_stage
 
 # CRITICAL: mka libminuitwrp outputs to system/lib64/, NOT recovery/root/system/lib64/
-cp out/target/product/dby_w09/system/lib64/libminuitwrp.so ~/twrp_rd_stage/system/lib64/
+cp out/target/product/dby_w09/system/lib64/{libminuitwrp,libtwrpfscrypt}.so ~/twrp_rd_stage/system/lib64/
+cp out/target/product/dby_w09/system/bin/{hwservicemanager,lptools_static} ~/twrp_rd_stage/system/bin/
 cp out/target/product/dby_w09/recovery/root/system/bin/init ~/twrp_rd_stage/system/bin/init
 
 # Apply ramdisk overlay
 cp -a device/huawei/dby_w09/ramdisk_overlay/* ~/twrp_rd_stage/
 rm -f ~/twrp_rd_stage/prop_additions.txt
-chmod 755 ~/twrp_rd_stage/sbin/dby_twrp_usb.sh
+chmod 755 ~/twrp_rd_stage/sbin/dby_*.sh
+rm -f ~/twrp_rd_stage/Image.gz ~/twrp_rd_stage/adb_keys   # unused kernel copy, personal adb key
+
+# Closed files for /data decryption, from your own extracted stock vendor partition
+bash device/huawei/dby_w09/scripts/stage_crypto_blobs.sh <extracted vendor> ~/twrp_rd_stage
 
 # Ensure required properties exist in prop.default and default.prop
 for f in ~/twrp_rd_stage/prop.default ~/twrp_rd_stage/default.prop; do

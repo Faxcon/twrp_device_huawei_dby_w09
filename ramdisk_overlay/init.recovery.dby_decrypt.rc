@@ -31,10 +31,11 @@ on fs
     setprop ro.product.first_api_level 29
     setprop vendor.gatekeeper.disable_spu true
 
-    # init.rc only runs class_start default, so start binder managers explicitly.
+    # Started by their own .rc files in /system/etc/init already, this is only a fallback. Do not
+    # define second ones: only one process can manage a binder device, the other keeps restarting.
     start servicemanager
-    start dby_hwservicemanager
-    start dby_vndservicemanager
+    start hwservicemanager
+    start vndservicemanager
 
 on property:ro.crypto.state=encrypted && property:ro.crypto.type=file
     install_keyring
@@ -58,18 +59,6 @@ on property:twrp.all.users.decrypted=true
     stop dby_qseecomd
     stop keymaster-4-0-qti
     stop gatekeeper-1-0-qti
-
-service dby_hwservicemanager /system/bin/hwservicemanager
-    user root
-    group root readproc
-    seclabel u:r:recovery:s0
-    disabled
-
-service dby_vndservicemanager /system/bin/vndservicemanager /dev/vndbinder
-    user root
-    group root readproc
-    seclabel u:r:recovery:s0
-    disabled
 
 service dby_prepdecrypt /sbin/dby_prepdecrypt.sh
     user root

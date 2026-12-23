@@ -17,6 +17,8 @@ touch "$TMP_DIR/empty_kernel"
     find . | sort | cpio -o -H newc -R 0:0 2>/dev/null | gzip -9 > "$TMP_DIR/ramdisk.gz"
 )
 
+# Same OS version and patch level as the ROM's boot image: keymaster may compare them with the ones
+# the /data keys were made with. The recovery kernel image needs the same values.
 mkbootimg \
     --kernel "$TMP_DIR/empty_kernel" \
     --ramdisk "$TMP_DIR/ramdisk.gz" \
@@ -27,8 +29,8 @@ mkbootimg \
     --tags_offset 0x00000100 \
     --pagesize 2048 \
     --header_version 0 \
-    --os_version 10.0.0 \
-    --os_patch_level 2020-11 \
+    --os_version 12.1.0 \
+    --os_patch_level 2022-09 \
     --cmdline "androidboot.hardware=qcom msm_rtb.filter=0x237 ehci-hcd.park=3 lpm_levels.sleep_disabled=1 androidboot.bootdevice=7824900.sdhci slub_min_objects=12 unmovable_isolate1=2:192M,3:224M,4:256M androidboot.selinux=enforcing buildvariant=user" \
     -o "$OUT_IMG"
 

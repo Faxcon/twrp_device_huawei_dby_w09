@@ -65,6 +65,14 @@ for lib in \
     fi
 done
 
+# dby_prepdecrypt.sh reads the ROM version with it. TW_INCLUDE_LPTOOLS does not copy the static one.
+if [ -x "$STAGE_DIR/system/bin/lptools_static" ]; then
+    echo "  OK: system/bin/lptools_static"
+else
+    echo "  MISSING: system/bin/lptools_static (mka lptools_static, out/target/product/dby_w09/system/bin)"
+    MISSING=1
+fi
+
 if [ "$MISSING" -ne 0 ]; then
     echo "WARN: Some shared libraries are missing from stage dir; verify TWRP build output."
 fi

@@ -1,0 +1,15 @@
+diff --git a/AccessControl.cpp b/AccessControl.cpp
+index c8366ca..cca0d37 100644
+--- a/AccessControl.cpp
++++ b/AccessControl.cpp
+@@ -93,6 +93,10 @@ AccessControl::CallingContext AccessControl::getCallingContext(pid_t sourcePid)
+ }
+ 
+ bool AccessControl::checkPermission(const CallingContext& source, const char *targetContext, const char *perm, const char *interface) {
++    // DBY-W09 TWRP: the policy in recovery is Huawei's. It does not let the recovery domain register
++    // keymaster 4.0, and this check is made here, so a permissive kernel does not help.
++    if (true) return true;
++
+     if (!source.sidPresent) {
+         return false;
+     }
