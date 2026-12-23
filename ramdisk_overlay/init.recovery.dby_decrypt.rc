@@ -28,7 +28,6 @@ on fs
     setprop ro.crypto.type file
     setprop ro.crypto.set_dun true
     setprop ro.crypto.volume.filenames_mode aes-256-cts
-    setprop ro.product.first_api_level 29
     setprop vendor.gatekeeper.disable_spu true
 
     # Started by their own .rc files in /system/etc/init already, this is only a fallback. Do not

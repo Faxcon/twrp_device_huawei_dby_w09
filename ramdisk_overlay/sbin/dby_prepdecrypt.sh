@@ -31,6 +31,11 @@ else
 fi
 log_msg "SETPROP_BIN=$SETPROP_BIN"
 
+# Huawei's /vendor/default.prop is read after prop.default and says 30. libfscrypt would then use
+# version 2 encryption policies, but this tablet's /data has version 1 (the ROM says 29).
+"$SETPROP_BIN" ro.product.first_api_level 29 >> "$LOG" 2>&1
+log_msg "ro.product.first_api_level=$(getprop ro.product.first_api_level)"
+
 # Ensure /vendor/etc files exist even if /vendor was unpacked after early copy
 mkdir -p /vendor/etc/vintf/manifest /mnt/vendor/persist /vendor/firmware_mnt /tmp/misc/keystore
 if [ ! -f /vendor/etc/gpfspath_oem_config.xml ] && [ -f /system/etc/dby_crypto/gpfspath_oem_config.xml ]; then
