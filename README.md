@@ -2,7 +2,7 @@
 
 Device tree, source patches, ramdisk overlay, and repacking script to build a fully functional **TWRP 3.7.0_11-0** recovery for the **Huawei MatePad 11 (2021, `dby_w09`)** — Qualcomm SM8250 (`kona`), `1600×2560` 120Hz Video Mode panel.
 
-> **Tested on:** **HarmonyOS 4.2 (China / CN variant)**, unlocked bootloader, custom kernel from [`Faxcon/dby-w09-4.0`](https://github.com/Faxcon/dby-w09-4.0) (built from the `recovery-permissive` branch for `recovery`, and the clean `master` branch for `boot`).
+> **Tested on:** **HarmonyOS 4.2 (China / CN variant)**, unlocked bootloader, custom kernel from [`Faxcon/dby-w09-4.0`](https://github.com/Faxcon/dby-w09-4.0) (built from the `recovery-permissive` branch for `recovery`, and the clean `harmonyos-stock` branch for `boot`).
 >
 > **Important:** Stock HarmonyOS 4 uses Android 11 (SDK 30, `RP1A.200720.011`) as its base. This repository is structured so both human developers and AI coding agents can reproduce a working build end-to-end.
 
@@ -104,13 +104,13 @@ No proprietary dumps, stock images, or prebuilt binaries are tracked in this rep
 - **Fix:** Normalizes `reboot,shell` (sent by bare `adb reboot`) and `reboot,system` to `reboot_target = ""` in `system/core/init/reboot.cpp`, ensuring `adb reboot`, `adb reboot system`, and GUI `Reboot → System` all follow the exact same `PON_POWER_OFF_HARD_RESET` path in `msm-poweroff.c`.
 
 ### 4. Kernel Fixes (in [`Faxcon/dby-w09-4.0`](https://github.com/Faxcon/dby-w09-4.0))
-- **`master` branch (for HarmonyOS `boot` / future ROMs):**
+- **`harmonyos-stock` branch (for HarmonyOS `boot`):**
   - `Kconfig` CRLF → LF conversion
   - Python 3 `gcc-wrapper.py`, `dtbs` rule without `lcd_kit`, `qcacld`/`cam_utils` absolute include paths, `kona-qrd.dtsi` duplicate label fix
   - `ramoops@b0500000` (2 MB) reserved-memory node in `kona.dtsi`
   - **Critical `techpack/audio/asoc/kona.c` (`msm_aux_codec_init`) fix:** Moves `pdata = snd_soc_card_get_drvdata(component->card);` before `if (pdata->wcd_disabled)`. Without this, Clang 21.1.8 treats the uninitialized dereference as UB and optimizes the entire function down to a single `ret` instruction — returning a random 32-bit heap pointer fragment (e.g. `0xb968eb40` / `-1184309184`) which causes `wcd938x-codec` / `snd_soc_register_card` failure, 4× `audioserver` crashes, and a HarmonyOS boot freeze on reboot from TWRP.
 - **`recovery-permissive` branch (for TWRP `recovery` kernel only):**
-  - Everything in `master` + 1 commit (`security/selinux/avc.c`: temporary permissive return in `avc_denied()`).
+  - The fixes above + 1 commit (`security/selinux/avc.c`: temporary permissive return in `avc_denied()`).
 
 ### 5. Ramdisk Overlay (`ramdisk_overlay/`)
 - **`system/etc/recovery.fstab` vs `system/etc/twrp.fstab` split:**
@@ -160,7 +160,7 @@ git -C system/core apply "$PWD/device/huawei/dby_w09/patches/system_core/0002-in
 ```
 
 ### 3. Build the Recovery Kernel (`recovery` partition, `sda19`)
-Clone the kernel fork on the **`recovery-permissive`** branch (use **`master`** if building a normal HarmonyOS `boot` kernel without the temporary `avc.c` bypass):
+Clone the kernel fork on the **`recovery-permissive`** branch (use **`harmonyos-stock`** if building a normal HarmonyOS `boot` kernel without the temporary `avc.c` bypass):
 
 ```bash
 git clone -b recovery-permissive https://github.com/Faxcon/dby-w09-4.0.git ~/dby-w09-4.0
@@ -240,7 +240,7 @@ fastboot flash recovery_ramdisk dby_twrp_recovery_ramdisk.img
 fastboot reboot recovery
 ```
 
-If you also run a custom HarmonyOS 4.2 kernel on `boot`, make sure it is built from the **`master`** branch of [`Faxcon/dby-w09-4.0`](https://github.com/Faxcon/dby-w09-4.0) (with the `kona.c` fix); otherwise `Reboot → System` and `adb reboot` can randomly freeze at the HarmonyOS logo.
+If you also run a custom HarmonyOS 4.2 kernel on `boot`, make sure it is built from the **`harmonyos-stock`** branch of [`Faxcon/dby-w09-4.0`](https://github.com/Faxcon/dby-w09-4.0) (with the `kona.c` fix); otherwise `Reboot → System` and `adb reboot` can randomly freeze at the HarmonyOS logo.
 
 ---
 
