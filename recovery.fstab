@@ -7,7 +7,7 @@ hw_product                                      /hw_product        erofs   ro   
 cust                                            /cust              erofs   ro                                                                 wait,logical
 /dev/block/bootdevice/by-name/cache             /cache             ext4    noatime,nosuid,nodev,barrier=1,data=ordered                        wait,check
 /dev/block/bootdevice/by-name/metadata          /metadata          ext4    defaults                                                           defaults
-/dev/block/bootdevice/by-name/userdata          /data              f2fs    noatime,nosuid,nodev,discard,inline_data,inline_xattr              wait,check,length=-16384
+/dev/block/bootdevice/by-name/userdata          /data              f2fs    noatime,nosuid,nodev,discard,fsync_mode=nobarrier,inline_data,inline_xattr,inlinecrypt    wait,check,fileencryption=ice,wrappedkey,checkpoint=fs,quota,reservedsize=128M
 /dev/block/bootdevice/by-name/misc              /misc              emmc    defaults                                                           defaults
 /dev/block/bootdevice/by-name/boot              /boot              emmc    defaults                                                           defaults
 /dev/block/bootdevice/by-name/dtbo              /dtbo              emmc    defaults                                                           defaults

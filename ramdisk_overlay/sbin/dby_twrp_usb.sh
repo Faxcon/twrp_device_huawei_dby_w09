@@ -75,6 +75,26 @@ fi
 
 echo 2500 > /sys/class/backlight/panel0-backlight/brightness 2>/dev/null
 
+# FBE decryption: wait up to 15s for keymaster@4.0 & gatekeeper@1.0 before
+# launching recovery (TWRP Decrypt_DE only retries 3 x 2ms).
+if [ "$FASTBOOT_MODE" != "1" ]; then
+    km_wait=0
+    while [ $km_wait -lt 15 ]; do
+        km_state="$(getprop init.svc.keymaster-4-0-qti 2>/dev/null)"
+        gk_state="$(getprop init.svc.gatekeeper-1-0-qti 2>/dev/null)"
+        if [ "$km_state" = "running" ] && [ "$gk_state" = "running" ]; then
+            echo "CRYPTO_READY wait=${km_wait}s km=$km_state gk=$gk_state" >> "$LOG"
+            sleep 1
+            break
+        fi
+        sleep 1
+        km_wait=$((km_wait + 1))
+    done
+    if [ $km_wait -ge 15 ]; then
+        echo "CRYPTO_WAIT_TIMEOUT km=[$(getprop init.svc.keymaster-4-0-qti)] gk=[$(getprop init.svc.gatekeeper-1-0-qti)] qsee=[$(getprop init.svc.dby_qseecomd)] prep=[$(getprop crypto.ready)]" >> "$LOG"
+    fi
+fi
+
 # Once recovery'yi baslat (DRM panel acilisi tamamlansin ve BCB okunsun)
 /system/bin/recovery > "$REC_LOG" 2>&1 &
 echo "REC_PID=$!" >> "$LOG"
