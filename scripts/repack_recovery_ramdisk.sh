@@ -3,6 +3,7 @@ set -euo pipefail
 
 if [ $# -lt 2 ]; then
     echo "Usage: $0 <ramdisk_root_dir> <output_img>"
+    echo "Needs mkbootfs and mkbootimg in PATH (out/host/linux-x86/bin after the build)"
     exit 1
 fi
 
@@ -12,10 +13,11 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 touch "$TMP_DIR/empty_kernel"
-(
-    cd "$RD_DIR"
-    find . | sort | cpio -o -H newc -R 0:0 2>/dev/null | gzip -9 > "$TMP_DIR/ramdisk.gz"
-)
+# mkbootfs sets owner and mode from Android's own table. Do not use cpio with the modes of the files on
+# disk: init and ueventd skip .rc files that the group may write to. ueventd then finds no firmware
+# and the IPA driver panics three seconds into the boot.
+mkbootfs "$RD_DIR" > "$TMP_DIR/ramdisk.cpio"
+gzip -9 < "$TMP_DIR/ramdisk.cpio" > "$TMP_DIR/ramdisk.gz"
 
 mkbootimg \
     --kernel "$TMP_DIR/empty_kernel" \

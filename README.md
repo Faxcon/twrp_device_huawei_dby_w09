@@ -2,17 +2,17 @@
 
 Device tree, source patches, ramdisk overlay, and repacking script to build a fully functional **TWRP 3.7.0_11-0** recovery for the **Huawei MatePad 11 (2021, `dby_w09`)** — Qualcomm SM8250 (`kona`), `1600×2560` 120Hz Video Mode panel.
 
-> **Tested on:** **HarmonyOS 4.2 (China / CN variant)**, unlocked bootloader, custom kernel from [`Faxcon/dby-w09-4.0`](https://github.com/Faxcon/dby-w09-4.0) (built from the `recovery-permissive` branch for `recovery`, and the clean `harmonyos-stock` branch for `boot`).
+> **Tested on:** **HarmonyOS 4.2 (China / CN variant)**, unlocked bootloader, custom kernel from [`Faxcon/dby-w09-4.0`](https://github.com/Faxcon/dby-w09-4.0) (branch `lineage-19.1-4.19.157` + one patch for `recovery`; `harmonyos-stock` for a HarmonyOS `boot`).
 >
 > **Important:** Stock HarmonyOS 4 uses Android 11 (SDK 30, `RP1A.200720.011`) as its base. This repository is structured so both human developers and AI coding agents can reproduce a working build end-to-end.
 
 ---
 
-## Verified Feature Matrix (`v29` + kernel `v9`)
+## Verified Feature Matrix (`v29`)
 
 | Feature | Status | Notes |
 | :--- | :---: | :--- |
-| Full-screen `1600×2560` GUI | Working | Fixed via dual-plane SDE atomic commit patch (see below) |
+| Full-screen `1600×2560` GUI | Working | The kernel splits the screen over two planes (see below) |
 | Backlight brightness control | Working | `/sys/class/backlight/panel0-backlight/brightness` (max hardware `3932`, default `2000`/`2500`) |
 | Touch input | Working | `aptouch_daemon` + auto-restart watchdog in `dby_twrp_usb.sh` (active across all USB modes) |
 | ADB (`recovery`) | Working | Managed by `init` (PID 1) with `0x18` property fix + cable replug watchdog |
@@ -28,10 +28,10 @@ Device tree, source patches, ramdisk overlay, and repacking script to build a fu
 | `pstore` / `ramoops` logs | Working | `/sys/fs/pstore/console-ramoops-0` & `pmsg-ramoops-0` (`ramoops@b0500000`, 2 MB) |
 
 ### Known Limitations
-- **Stock HarmonyOS `/data` decryption is NOT supported.** Internal storage appears encrypted while stock HarmonyOS 4 is installed. Use USB-OTG (or MicroSD) for backups/flashing.
+- **`/data` decryption is NOT supported**, neither for HarmonyOS nor for LineageOS. In recovery mode the bootloader gives the TEE the key of `recovery_vbmeta` as root of trust, not the one of `vbmeta`, and keymaster then rejects keys made by Android (`INVALID_KEY_BLOB`). Use USB-OTG (or MicroSD) for backups/flashing.
 - **Physical MicroSD (`/external_sd`):** Configured in `twrp.fstab` as `/dev/block/mmcblk1p1`, not yet verified with a physical card inserted.
 - **Restore write test:** Backups list properly in Restore; a full partition write-back test is optional/pending.
-- **SELinux:** Recovery runs permissive (`recovery-permissive` branch of the kernel fork + `CheckMacPerms` bypass in `init`).
+- **SELinux:** Recovery runs permissive (`patches/kernel/0001` + `CheckMacPerms` bypass in `init`).
 - **FastbootD UI:** TWRP renders its own `"Entered Fastboot mode..."` screen instead of the stock orange/red FastbootD screen.
 
 ---
@@ -63,8 +63,8 @@ twrp_device_huawei_dby_w09/
 ├── recovery.fstab                          # AOSP v2 format (used by init, libbootloader_message, fastbootd)
 ├── twrp.fstab                              # TWRP v2 format (used by TWRP GUI/PartitionManager)
 ├── patches/
-│   ├── bootable_recovery/
-│   │   └── 0001-minuitwrp-dual-plane-atomic.patch
+│   ├── kernel/
+│   │   └── 0001-selinux-permissive-for-recovery.patch
 │   └── system_core/
 │       ├── 0001-init-checkmacperms-bypass.patch
 │       └── 0002-init-reboot-normalize-shell.patch
@@ -79,6 +79,7 @@ twrp_device_huawei_dby_w09/
 │       ├── recovery.fstab
 │       └── twrp.fstab
 └── scripts/
+    ├── check_ramdisk.py                    # Run on the packed image before flashing
     └── repack_recovery_ramdisk.sh
 ```
 
@@ -88,13 +89,10 @@ No proprietary dumps, stock images, or prebuilt binaries are tracked in this rep
 
 ## What Every Patch Fixes (and Why It Is Required)
 
-### 1. `patches/bootable_recovery/0001-minuitwrp-dual-plane-atomic.patch`
-- **Symptom without patch:** Only the top ~100–150 rows of TWRP render; the rest of the screen stays solid dark navy blue.
-- **Root cause:** The `1600×2560` 120Hz Video Mode panel requires a **584.8 MHz** pixel clock, while the SM8250 SDE core clock caps at **460 MHz**. Stock `minuitwrp` pushes the entire frame through a single SSPP plane (`plane[65]`), causing continuous `vsync:underrun`.
-- **Fix:** Splits the same framebuffer across **two atomic planes** with zero extra copy:
-  - Left half (`plane[65]`): `SRC (0, 0, 800, 2560)` → `CRTC (0, 0, 800, 2560)` (292.4 MHz < 460 MHz)
-  - Right half (`plane[85]`): `SRC (800, 0, 800, 2560)` → `CRTC (800, 0, 800, 2560)` (292.4 MHz < 460 MHz)
-  - Falls back to synchronous `drmModePageFlip` + `poll()` if atomic commit fails.
+### 1. Screen: fixed in the kernel, no TWRP patch
+- **Symptom with an older kernel:** Only the top ~100–150 rows of TWRP render; the rest of the screen stays solid dark navy blue.
+- **Root cause:** The `1600×2560` 120Hz Video Mode panel requires a **584.8 MHz** pixel clock, while one SDE plane can do at most **460 MHz**.
+- **Fix:** The kernel commit `drm/msm/sde: split the screen for legacy clients` (branch `lineage-19.1-4.19.157`) shows the frame of a legacy KMS client on two planes, 800 px each. The former `minuitwrp` patch is gone, so this TWRP **needs a kernel with that commit**. `harmonyos-stock` and the older `recovery-permissive` branch do not have it.
 
 ### 2. `patches/system_core/0001-init-checkmacperms-bypass.patch`
 - **Symptom without patch:** Property writes fail with `PROP_ERROR_PERMISSION_DENIED (0x18)` (`ro.twrp.boot`, `ro.twrp.version`, `sys.powerctl`, etc.).
@@ -109,8 +107,10 @@ No proprietary dumps, stock images, or prebuilt binaries are tracked in this rep
   - Python 3 `gcc-wrapper.py`, `dtbs` rule without `lcd_kit`, `qcacld`/`cam_utils` absolute include paths, `kona-qrd.dtsi` duplicate label fix
   - `ramoops@b0500000` (2 MB) reserved-memory node in `kona.dtsi`
   - **Critical `techpack/audio/asoc/kona.c` (`msm_aux_codec_init`) fix:** Moves `pdata = snd_soc_card_get_drvdata(component->card);` before `if (pdata->wcd_disabled)`. Without this, Clang 21.1.8 treats the uninitialized dereference as UB and optimizes the entire function down to a single `ret` instruction — returning a random 32-bit heap pointer fragment (e.g. `0xb968eb40` / `-1184309184`) which causes `wcd938x-codec` / `snd_soc_register_card` failure, 4× `audioserver` crashes, and a HarmonyOS boot freeze on reboot from TWRP.
-- **`recovery-permissive` branch (for TWRP `recovery` kernel only):**
-  - The fixes above + 1 commit (`security/selinux/avc.c`: temporary permissive return in `avc_denied()`).
+- **`lineage-19.1-4.19.157` branch (LineageOS `boot`, base of the TWRP kernel):**
+  - The fixes above + the `msm_geni_serial` NULL guard, `vendor/dby_w09_defconfig` and the screen split.
+- **`patches/kernel/0001-selinux-permissive-for-recovery.patch` (this repository, TWRP `recovery` kernel only):**
+  - `security/selinux/avc.c`: `avc_denied()` lets denied actions pass. TWRP runs with Huawei's recovery policy, which does not allow it.
 
 ### 5. Ramdisk Overlay (`ramdisk_overlay/`)
 - **`system/etc/recovery.fstab` vs `system/etc/twrp.fstab` split:**
@@ -133,7 +133,7 @@ No proprietary dumps, stock images, or prebuilt binaries are tracked in this rep
 ## Step-by-Step Build Instructions
 
 ### Prerequisites
-- Linux x86_64 host with Android build dependencies, `mkbootimg`, `cpio`, `gzip`, `clang`, `aarch64-linux-gnu-ld` (GNU binutils), and `repo`.
+- Linux x86_64 host with Android build dependencies, `mkbootimg`, `gzip`, `clang`, `aarch64-linux-gnu-ld` (GNU binutils), and `repo`.
 - ~50–60 GB free disk space for the minimal `twrp-11` tree + `out/`.
 - Extracted stock images from **your own** MatePad 11 (`DBY-W09`):
   - `recovery.img` (to extract stock `recovery_dtbo`, `dtb`, and 508 KB stub `ramdisk`)
@@ -154,17 +154,17 @@ Exact upstream commits verified for this port:
 ```bash
 git clone https://github.com/Faxcon/twrp_device_huawei_dby_w09.git device/huawei/dby_w09
 
-git -C bootable/recovery apply "$PWD/device/huawei/dby_w09/patches/bootable_recovery/0001-minuitwrp-dual-plane-atomic.patch"
 git -C system/core apply "$PWD/device/huawei/dby_w09/patches/system_core/0001-init-checkmacperms-bypass.patch"
 git -C system/core apply "$PWD/device/huawei/dby_w09/patches/system_core/0002-init-reboot-normalize-shell.patch"
 ```
 
 ### 3. Build the Recovery Kernel (`recovery` partition, `sda19`)
-Clone the kernel fork on the **`recovery-permissive`** branch (use **`harmonyos-stock`** if building a normal HarmonyOS `boot` kernel without the temporary `avc.c` bypass):
+Use the LineageOS branch **`lineage-19.1-4.19.157`** and add the one patch that only recovery may have. (For a HarmonyOS `boot` kernel use **`harmonyos-stock`**, without the patch.)
 
 ```bash
-git clone -b recovery-permissive https://github.com/Faxcon/dby-w09-4.0.git ~/dby-w09-4.0
+git clone --depth=1 -b lineage-19.1-4.19.157 https://github.com/Faxcon/dby-w09-4.0.git ~/dby-w09-4.0
 cd ~/dby-w09-4.0
+git apply ~/twrp/device/huawei/dby_w09/patches/kernel/0001-selinux-permissive-for-recovery.patch
 
 export ARCH=arm64
 export LLVM=1
@@ -174,9 +174,9 @@ export CLANG_TRIPLE=aarch64-linux-gnu-
 export HOSTCFLAGS=-fcommon
 export KCFLAGS="-Wno-error -fno-builtin-wcslen"
 
-# Place your working .config at out/.config (enable CONFIG_PSTORE_PMSG=y,
-# CONFIG_EROFS_FS=y, CONFIG_USB_CONFIGFS_F_MTP=y; keep CONFIG_FRAMEBUFFER_CONSOLE
-# and CONFIG_VT_HW_CONSOLE_BINDING DISABLED to avoid console_sem/thp_bus_lock deadlocks)
+# Keep CONFIG_FRAMEBUFFER_CONSOLE and CONFIG_VT_HW_CONSOLE_BINDING disabled if you change it:
+# they cause console_sem/thp_bus_lock deadlocks
+make O=out CC=clang vendor/dby_w09_defconfig
 make LD="aarch64-linux-gnu-ld --noinhibit-exec" -j$(nproc) O=out CC=clang Image dtbs
 gzip -9 -c out/arch/arm64/boot/Image > ~/dby_Image_rec.gz
 ```
@@ -228,7 +228,12 @@ for f in ~/twrp_rd_stage/prop.default ~/twrp_rd_stage/default.prop; do
 done
 
 # Repack as header v0 (must stay <= 32 MB)
+rm -f ~/twrp_rd_stage/Image.gz ~/twrp_rd_stage/adb_keys   # unused kernel copy, personal adb key
+export PATH="$PWD/out/host/linux-x86/bin:$PATH"          # mkbootfs, mkbootimg
 bash device/huawei/dby_w09/scripts/repack_recovery_ramdisk.sh ~/twrp_rd_stage dby_twrp_recovery_ramdisk.img
+
+# Wrong modes or a missing program only show on the tablet, as a kernel panic or a black screen
+python3 device/huawei/dby_w09/scripts/check_ramdisk.py dby_twrp_recovery_ramdisk.img
 ```
 
 ### 6. Flash to Device
@@ -248,7 +253,7 @@ If you also run a custom HarmonyOS 4.2 kernel on `boot`, make sure it is built f
 1. **Never** flash the raw `mka recoveryimage` output (~57 MB) to `recovery_ramdisk` (32 MB) — always repack via `scripts/repack_recovery_ramdisk.sh`.
 2. **Always** copy `out/target/product/dby_w09/system/lib64/libminuitwrp.so` manually after building `libminuitwrp`.
 3. **Never** replace `/system/etc/recovery.fstab` (AOSP v2) with TWRP v2 syntax — keep TWRP syntax in `/system/etc/twrp.fstab`.
-4. **Never** merge the `recovery-permissive` branch's `security/selinux/avc.c` commit into a HarmonyOS / ROM `boot` kernel.
+4. **Never** build a HarmonyOS / ROM `boot` kernel with `patches/kernel/0001-selinux-permissive-for-recovery.patch`.
 5. **Always** verify `msm_aux_codec_init` disassembly is not reduced to a single `ret` instruction when building the `4.19.157` kernel with modern Clang (`llvm-objdump -d vmlinux`).
 6. Keep `init.recovery.qcom.rc`'s `on property:sys.usb.ffs.ready=1` trigger scoped to `sys.usb.config=adb` so FastbootD (`18d1:4ee0`) works cleanly.
 7. Never wipe `/dev/block/by-name/misc` unconditionally on boot when `--fastboot` or `--sideload` is present.

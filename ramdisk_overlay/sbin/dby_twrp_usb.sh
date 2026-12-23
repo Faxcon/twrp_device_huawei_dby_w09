@@ -42,6 +42,11 @@ setup_adb_gadget() {
 }
 
 echo "=== V29 START ===" > "$LOG"
+# Huawei's /vendor/default.prop is read after ours and sets this back to 1. adbd would then accept only
+# computers whose key is in the image, and TWRP cannot ask on the screen.
+/system/bin/resetprop ro.adb.secure 0 2>>"$LOG"
+echo "ADB_SECURE=[$(getprop ro.adb.secure)]" >> "$LOG"
+
 stop usb_port 2>/dev/null
 killall usb_port 2>/dev/null
 
