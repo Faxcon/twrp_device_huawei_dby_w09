@@ -112,9 +112,10 @@ No proprietary dumps, stock images, or prebuilt binaries are tracked in this rep
 - **`recovery-permissive` branch (for TWRP `recovery` kernel only):**
   - The fixes above + 1 commit (`security/selinux/avc.c`: temporary permissive return in `avc_denied()`).
 
-### 5. `/data` decryption (LineageOS 19.1, NOT tested on the tablet yet)
-`/data` uses FBE v1 with hardware wrapped keys (`fileencryption=ice,wrappedkey`).
-- **Works only without a lock screen credential.** Android 12 keeps the key that protects the credential in keystore2 (`/data/misc/keystore/persistent.sqlite`). TWRP 11 can read only the older key files, so it cannot use a PIN, pattern or password.
+### 5. `/data` decryption: does not work, and TWRP cannot fix it
+Keymaster runs in this TWRP and has the right versions, but rejects the ROM's keys (`INVALID_KEY_BLOB`, -33). Keys are bound to the root of trust, which the bootloader sends to the TEE: the hash of the key that signed the vbmeta partition of this boot. Huawei uses different keys for `vbmeta` (Android) and `recovery_vbmeta` (recovery). A key attestation made in recovery shows the one of `recovery_vbmeta`. So in recovery mode the TEE does not open keys made by Android, whatever the recovery is.
+
+What this branch has solved, should another way to boot TWRP turn up:
 - `sbin/dby_prepdecrypt.sh` gives keymaster the ROM's Android version and patch levels. Nothing maps `super` before TWRP starts, and TWRP waits for keymaster, so the script maps `system` and `vendor` with `lptools_static` and unmaps them again.
 - `patches/system_hwservicemanager/0001`: Huawei's recovery policy does not let anyone register keymaster 4.0. `hwservicemanager` makes that check itself, so a permissive kernel does not help.
 - `patches/bootable_recovery/0002` and `0003`: TWRP only reads the ROM's keys. It never upgrades, creates, renames or deletes one, and does not change modes or SELinux labels in the user storage.
