@@ -243,7 +243,11 @@ for f in ~/twrp_rd_stage/prop.default ~/twrp_rd_stage/default.prop; do
 done
 
 # Repack as header v0 (must stay <= 32 MB)
+export PATH="$PWD/out/host/linux-x86/bin:$PATH"   # mkbootfs, mkbootimg
 bash device/huawei/dby_w09/scripts/repack_recovery_ramdisk.sh ~/twrp_rd_stage dby_twrp_recovery_ramdisk.img
+
+# Wrong modes or a missing program only show on the tablet, as a kernel panic or a black screen
+python3 device/huawei/dby_w09/scripts/check_ramdisk.py dby_twrp_recovery_ramdisk.img
 ```
 
 ### 6. Flash to Device

@@ -81,7 +81,7 @@ on boot
     #start recovery
     start dby_twrp_usb
 
-service dby_twrp_usb /sbin/dby_twrp_usb.sh
+service dby_twrp_usb /system/bin/sh /sbin/dby_twrp_usb.sh
     user root
     group root
     seclabel u:r:recovery:s0

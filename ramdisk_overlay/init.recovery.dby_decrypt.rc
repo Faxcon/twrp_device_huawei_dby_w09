@@ -60,7 +60,7 @@ on property:twrp.all.users.decrypted=true
     stop keymaster-4-0-qti
     stop gatekeeper-1-0-qti
 
-service dby_prepdecrypt /sbin/dby_prepdecrypt.sh
+service dby_prepdecrypt /system/bin/sh /sbin/dby_prepdecrypt.sh
     user root
     group root
     seclabel u:r:recovery:s0
