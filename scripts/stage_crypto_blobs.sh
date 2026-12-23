@@ -43,7 +43,8 @@ copy_req "lib64/libspcom.so" "system/lib64/libspcom.so" 0644
 copy_req "lib64/libdrmtime.so" "system/lib64/libdrmtime.so" 0644
 copy_req "etc/gpfspath_oem_config.xml" "system/etc/dby_crypto/gpfspath_oem_config.xml" 0644
 copy_req "etc/vintf/manifest/android.hardware.keymaster@4.0-service.xml" "system/etc/dby_crypto/android.hardware.keymaster@4.0-service.xml" 0644
-copy_req "etc/vintf/manifest/android.hardware.keymaster@4.0-service.xml" "odm/etc/vintf/manifest/android.hardware.keymaster@4.0-service.xml" 0644
+copy_req "etc/gpfspath_oem_config.xml" "system/vendor/etc/gpfspath_oem_config.xml" 0644
+copy_req "etc/vintf/manifest/android.hardware.keymaster@4.0-service.xml" "system/vendor/etc/vintf/manifest/android.hardware.keymaster@4.0-service.xml" 0644
 
 echo "=== Checking required TWRP-built shared libraries ==="
 MISSING=0
