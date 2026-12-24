@@ -41,7 +41,7 @@ setup_adb_gadget() {
     echo "UDC_NOW=[$(cat /config/usb_gadget/g1/UDC 2>/dev/null)]" >> "$LOG"
 }
 
-echo "=== V33 START ===" > "$LOG"
+echo "=== START ===" > "$LOG"
 # Huawei's /vendor/default.prop is read after ours and sets this back to 1. adbd would then accept only
 # computers whose key is in the image, and TWRP cannot ask on the screen.
 /system/bin/resetprop ro.adb.secure 0 2>>"$LOG"

@@ -1,7 +1,7 @@
-# prop.default / default.prop icinde asagidaki degerlerin bulundugundan emin olun:
+# scripts/build_ramdisk.sh puts these values into prop.default and default.prop
 ro.minui.pixel_format=RGBA_8888
-ro.adb.secure=0
 ro.fastbootd.available=true
+ro.adb.secure=0
 ro.boot.dynamic_partitions=true
 ro.crypto.state=encrypted
 ro.crypto.type=file
