@@ -2,7 +2,7 @@
 
 Device tree, source patches, ramdisk overlay, and repacking script to build a fully functional **TWRP 3.7.0_11-0** recovery for the **Huawei MatePad 11 (2021, `dby_w09`)** — Qualcomm SM8250 (`kona`), `1600×2560` 120Hz Video Mode panel.
 
-> **Tested on:** **HarmonyOS 4.2 (China / CN variant)**, unlocked bootloader, custom kernel from [`Faxcon/dby-w09-4.0`](https://github.com/Faxcon/dby-w09-4.0) (branch `lineage-19.1-4.19.157` + one patch for `recovery`; `harmonyos-stock` for a HarmonyOS `boot`).
+> **Tested on:** **HarmonyOS 4.2 (China / CN variant)** and **LineageOS 19.1**, unlocked bootloader, custom kernel from [`Faxcon/dby-w09-4.0`](https://github.com/Faxcon/dby-w09-4.0) (branch `lineage-19.1-4.19.157` + one patch for `recovery`; `harmonyos-stock` for a HarmonyOS `boot`).
 >
 > **Important:** Stock HarmonyOS 4 uses Android 11 (SDK 30, `RP1A.200720.011`) as its base. This repository is structured so both human developers and AI coding agents can reproduce a working build end-to-end.
 
@@ -20,7 +20,8 @@ Device tree, source patches, ramdisk overlay, and repacking script to build a fu
 | `adb sideload` | Working | Clean `minadbd` handoff (`adb devices` reports `sideload`) |
 | USB-OTG | Working | `auto /dev/block/sdg1 /dev/block/sdg` (FAT32 & exFAT 1.3.0; NTFS disabled in kernel) |
 | Backup / Restore listing | Working | Verified backing up partitions to USB-OTG and listing backups in Restore |
-| Dynamic `super` partitions | Working | `system`, `vendor`, `odm`, `hw_product`, `cust` mounted as `erofs` |
+| Dynamic `super` partitions | Working | `system`, `vendor`, `odm` as `erofs` (stock) or `ext4` (LineageOS), `hw_product`, `cust` as `erofs` |
+| Installing a LineageOS ZIP | Working | Full OTA of an unofficial LineageOS 19.1 build |
 | `Reboot → System` & `adb reboot` | Working | Requires the `kona.c` Clang UB fix in [`Faxcon/dby-w09-4.0`](https://github.com/Faxcon/dby-w09-4.0) |
 | `Reboot → Recovery` & `adb reboot recovery` | Working | Requires AOSP v2 `/etc/recovery.fstab` + TWRP v2 `/etc/twrp.fstab` split |
 | `Reboot → Fastboot` & `adb reboot fastboot` | Working | True **FastbootD** (`18d1:4ee0`, `is-userspace: yes`, all 5 logical partitions visible) |
@@ -28,9 +29,10 @@ Device tree, source patches, ramdisk overlay, and repacking script to build a fu
 | `pstore` / `ramoops` logs | Working | `/sys/fs/pstore/console-ramoops-0` & `pmsg-ramoops-0` (`ramoops@b0500000`, 2 MB) |
 
 ### Known Limitations
-- **`/data` decryption is NOT supported**, neither for HarmonyOS nor for LineageOS. In recovery mode the bootloader gives the TEE the key of `recovery_vbmeta` as root of trust, not the one of `vbmeta`, and keymaster then rejects keys made by Android (`INVALID_KEY_BLOB`). Use USB-OTG (or MicroSD) for backups/flashing.
+- **`/data` decryption is NOT supported**, neither for HarmonyOS nor for LineageOS. Keymaster rejects the storage keys of the ROM (`export_key failed, code -33`, `INVALID_KEY_BLOB`). The root of trust is not the reason: with an equal root of trust and equal patch levels in both modes the error stays. Android 12 makes these keys through keystore2, while TWRP 11 calls the older keymaster HIDL interface, so this most likely needs a TWRP 12.1 base. Use USB-OTG (or MicroSD) for backups/flashing.
 - **Physical MicroSD (`/external_sd`):** Configured in `twrp.fstab` as `/dev/block/mmcblk1p1`, not yet verified with a physical card inserted.
 - **Restore write test:** Backups list properly in Restore; a full partition write-back test is optional/pending.
+- **Signatures:** TWRP does not check the signature of a ZIP by default. Compare its checksum or signer yourself.
 - **SELinux:** Recovery runs permissive (`patches/kernel/0001` + `CheckMacPerms` bypass in `init`).
 - **FastbootD UI:** TWRP renders its own `"Entered Fastboot mode..."` screen instead of the stock orange/red FastbootD screen.
 
