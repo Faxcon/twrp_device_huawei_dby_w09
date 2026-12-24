@@ -1,0 +1,20 @@
+--- a/crypto/fscrypt/KeyStorage.cpp
++++ b/crypto/fscrypt/KeyStorage.cpp
+@@ -156,7 +156,16 @@
+     if (!keymaster) return false;
+     std::string key_temp;
+ 
+-    auto ret = keymaster.exportKey(kmKey, &key_temp);
++    // DBY-W09: on Android 12 the storage key itself is also a keystore2 blob. km_compat drops the
++    // "pKMblob" marker before it calls the same HAL exportKey; the HAL answers -33 if it is left in.
++    size_t skip = 0;
++    if (kmKey.size() > kPkmBlob.size() &&
++        std::equal(kPkmBlob.begin(), kPkmBlob.end(), kmKey.begin()))
++        skip = kPkmBlob.size();
++    LOG(INFO) << "DBY-W09: wrapped storage key " << kmKey.size() << " bytes, skipping " << skip;
++    KeyBuffer halKey(kmKey.begin() + skip, kmKey.end());
++
++    auto ret = keymaster.exportKey(halKey, &key_temp);
+     if (ret != km::ErrorCode::OK) {
+         if (ret == km::ErrorCode::KEY_REQUIRES_UPGRADE) {
+             LOG(ERROR) << "DBY-W09 safety guard: refusing wrapped-key upgrade in recovery";

@@ -84,19 +84,28 @@ echo 2500 > /sys/class/backlight/panel0-backlight/brightness 2>/dev/null
 # launching recovery (TWRP Decrypt_DE only retries 3 x 2ms).
 if [ "$FASTBOOT_MODE" != "1" ]; then
     km_wait=0
-    while [ $km_wait -lt 15 ]; do
+    while [ $km_wait -lt 25 ]; do
         km_state="$(getprop init.svc.keymaster-4-0-qti 2>/dev/null)"
         gk_state="$(getprop init.svc.gatekeeper-1-0-qti 2>/dev/null)"
         if [ "$km_state" = "running" ] && [ "$gk_state" = "running" ]; then
-            echo "CRYPTO_READY wait=${km_wait}s km=$km_state gk=$gk_state" >> "$LOG"
-            sleep 1
+            echo "CRYPTO_RUNNING wait=${km_wait}s km=$km_state gk=$gk_state" >> "$LOG"
             break
         fi
         sleep 1
         km_wait=$((km_wait + 1))
     done
-    if [ $km_wait -ge 15 ]; then
+    if [ $km_wait -ge 25 ]; then
         echo "CRYPTO_WAIT_TIMEOUT km=[$(getprop init.svc.keymaster-4-0-qti)] gk=[$(getprop init.svc.gatekeeper-1-0-qti)] qsee=[$(getprop init.svc.dby_qseecomd)] prep=[$(getprop crypto.ready)]" >> "$LOG"
+    fi
+    # "running" means the process is up, not that IKeymasterDevice@4.0 is registered with
+    # hwservicemanager. Registration takes a few seconds (TEE HMAC handshake, then addService).
+    # TWRP's Decrypt_DE only retries 3 x 2ms, so launching recovery too early makes
+    # fscrypt_initialize_systemwide_keys fail before it ever reaches keymaster begin(). No cheap
+    # shell probe reports registration here (lshal does not list it), so settle a generous fixed
+    # time after the process is running. If decryption still races, raise this.
+    if [ "$km_state" = "running" ] && [ "$gk_state" = "running" ]; then
+        sleep 12
+        echo "CRYPTO_SETTLED extra=12s" >> "$LOG"
     fi
 fi
 
