@@ -217,7 +217,7 @@ The script
 3. builds it with `vendor/dby_w09_defconfig`;
 4. packs it with the ramdisk, `recovery_dtbo` and device tree of your stock image, adds the `ramoops` node, and sets the version `12.1.0` / `2022-09`.
 
-The kernel tested on the tablet was built from commit `085003128` of that branch with clang 21.1.8. The branch has got one more commit since, `482dfa414` (flags for clang 12). A kernel of the newer commit made by this script builds, but was not started on the tablet yet.
+Tested on the tablet: commit `482dfa414` of that branch, built by this script with clang 21.1.8 and binutils 2.46.
 
 **Never flash this kernel to `boot`.** It would run Android without SELinux protection. The script refuses to work in a kernel directory that it did not create.
 
