@@ -4,6 +4,8 @@ Device tree, source patches, ramdisk overlay, and repacking script to build a fu
 
 > **Tested on:** **HarmonyOS 4.2 (China / CN variant)** and **LineageOS 19.1**, unlocked bootloader, custom kernel from [`Faxcon/dby-w09-4.0`](https://github.com/Faxcon/dby-w09-4.0) (branch `lineage-19.1-4.19.157` + one patch for `recovery`; `harmonyos-stock` for a HarmonyOS `boot`).
 >
+> **Encrypted `/data`:** see the branch [`fbe-keyblob-prefix`](https://github.com/Faxcon/twrp_device_huawei_dby_w09/tree/fbe-keyblob-prefix).
+>
 > **Important:** Stock HarmonyOS 4 uses Android 11 (SDK 30, `RP1A.200720.011`) as its base. This repository is structured so both human developers and AI coding agents can reproduce a working build end-to-end.
 
 ---
@@ -29,7 +31,7 @@ Device tree, source patches, ramdisk overlay, and repacking script to build a fu
 | `pstore` / `ramoops` logs | Working | `/sys/fs/pstore/console-ramoops-0` & `pmsg-ramoops-0` (`ramoops@b0500000`, 2 MB) |
 
 ### Known Limitations
-- **`/data` decryption is NOT supported**, neither for HarmonyOS nor for LineageOS. Keymaster rejects the storage keys of the ROM (`export_key failed, code -33`, `INVALID_KEY_BLOB`). The root of trust is not the reason: with an equal root of trust and equal patch levels in both modes the error stays. Android 12 makes these keys through keystore2, while TWRP 11 calls the older keymaster HIDL interface, so this most likely needs a TWRP 12.1 base. Use USB-OTG (or MicroSD) for backups/flashing.
+- **`/data` decryption is not in this branch.** The branch [`fbe-keyblob-prefix`](https://github.com/Faxcon/twrp_device_huawei_dby_w09/tree/fbe-keyblob-prefix) opens the `/data` of LineageOS 19.1 when no PIN, pattern or password is set. It also needs a `recovery_vbmeta` that you sign again yourself; its README explains how and why. An earlier version of this page said that this needs a TWRP 12.1 base. That is only true for a `/data` with a screen lock. With this branch use USB-OTG (or MicroSD) for backups/flashing.
 - **Physical MicroSD (`/external_sd`):** Configured in `twrp.fstab` as `/dev/block/mmcblk1p1`, not yet verified with a physical card inserted.
 - **Restore write test:** Backups list properly in Restore; a full partition write-back test is optional/pending.
 - **Signatures:** TWRP does not check the signature of a ZIP by default. Compare its checksum or signer yourself.
