@@ -1,0 +1,91 @@
+diff -ru a/crypto/fscrypt/Decrypt.cpp b/crypto/fscrypt/Decrypt.cpp
+--- a/crypto/fscrypt/Decrypt.cpp	2026-12-24 13:52:44.225631240 +0300
++++ b/crypto/fscrypt/Decrypt.cpp	2026-12-24 13:52:44.248517723 +0300
+@@ -218,6 +218,10 @@
+     return true;
+ }
+ 
++bool Reload_Keys() {
++	return fscrypt_reload_all_keys();
++}
++
+ bool Decrypt_DE() {
+ 	if (!fscrypt_initialize_systemwide_keys()) { // this deals with the overarching device encryption
+ 		printf("fscrypt_initialize_systemwide_keys returned fail\n");
+diff -ru a/crypto/fscrypt/Decrypt.h b/crypto/fscrypt/Decrypt.h
+--- a/crypto/fscrypt/Decrypt.h	2026-12-24 13:52:44.227209150 +0300
++++ b/crypto/fscrypt/Decrypt.h	2026-12-24 13:52:44.249663415 +0300
+@@ -33,5 +33,6 @@
+ 
+ int Get_Password_Type(const userid_t user_id, std::string& filename);
+ bool Decrypt_DE();
++bool Reload_Keys();
+ bool Decrypt_User(const userid_t user_id, const std::string& Password);
+ __END_DECLS
+diff -ru a/crypto/fscrypt/FsCrypt.cpp b/crypto/fscrypt/FsCrypt.cpp
+--- a/crypto/fscrypt/FsCrypt.cpp	2026-12-24 13:52:44.221573072 +0300
++++ b/crypto/fscrypt/FsCrypt.cpp	2026-12-24 13:52:44.245205900 +0300
+@@ -85,6 +85,8 @@
+ std::map<userid_t, EncryptionPolicy> s_de_policies;
+ std::map<userid_t, EncryptionPolicy> s_ce_policies;
+ std::string de_key_raw_ref;
++// DBY-W09: kept to put the key back after /data is mounted again
++static EncryptionPolicy s_system_de_policy;
+ 
+ namespace {
+ 
+@@ -464,6 +466,19 @@
+     return true;
+ }
+ 
++// DBY-W09: keys added with FS_IOC_ADD_ENCRYPTION_KEY belong to the mounted file system, so they are
++// gone as soon as /data is unmounted. Their copies in the session keyring are not.
++bool fscrypt_reload_all_keys() {
++    if (de_key_raw_ref.empty() || !::isFsKeyringSupported()) return true;
++    bool ok = ::reloadKeyFromSessionKeyring(DATA_MNT_POINT, s_system_de_policy);
++    for (const auto& it : s_de_policies)
++        ok &= ::reloadKeyFromSessionKeyring(DATA_MNT_POINT, it.second);
++    for (const auto& it : s_ce_policies)
++        ok &= ::reloadKeyFromSessionKeyring(DATA_MNT_POINT, it.second);
++    LOG(INFO) << "DBY-W09: keys put back after mounting /data: " << (ok ? "ok" : "failed");
++    return ok;
++}
++
+ bool fscrypt_initialize_systemwide_keys() {
+     LOG(INFO) << "fscrypt_initialize_systemwide_keys";
+ 
+@@ -483,6 +498,7 @@
+ 
+     // DBY-W09: the ROM writes the mode, ref and per_boot_ref files on every boot, so leave them.
+     de_key_raw_ref = device_policy.key_raw_ref;
++    s_system_de_policy = device_policy;
+     LOG(INFO) << "Installed the system DE key";
+     return true;
+ }
+diff -ru a/crypto/fscrypt/FsCrypt.h b/crypto/fscrypt/FsCrypt.h
+--- a/crypto/fscrypt/FsCrypt.h	2026-12-24 13:52:44.223712331 +0300
++++ b/crypto/fscrypt/FsCrypt.h	2026-12-24 13:52:44.246997450 +0300
+@@ -23,6 +23,7 @@
+ using namespace android::fscrypt;
+ 
+ bool fscrypt_initialize_systemwide_keys();
++bool fscrypt_reload_all_keys();
+ 
+ bool fscrypt_init_user0();
+ bool fscrypt_vold_create_user_key(userid_t user_id, int serial, bool ephemeral);
+diff -ru a/partition.cpp b/partition.cpp
+--- a/partition.cpp	2026-12-24 13:52:44.220064741 +0300
++++ b/partition.cpp	2026-12-24 13:52:44.243124809 +0300
+@@ -1665,6 +1665,12 @@
+ #endif
+ 	}
+ 
++#ifdef TW_INCLUDE_FBE
++	// The file system loses its encryption keys when it is unmounted
++	if (Is_FBE && Mount_Point == "/data" && !Reload_Keys())
++		LOGINFO("Unable to put the encryption keys back into '%s'\n", Mount_Point.c_str());
++#endif
++
+ 	if (Removable)
+ 		Update_Size(Display_Error);
+ 

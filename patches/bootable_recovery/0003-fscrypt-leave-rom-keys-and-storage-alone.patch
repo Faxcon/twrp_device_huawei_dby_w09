@@ -1,0 +1,109 @@
+diff --git a/crypto/fscrypt/FsCrypt.cpp b/crypto/fscrypt/FsCrypt.cpp
+index a2049a2..c5a98fc 100755
+--- a/crypto/fscrypt/FsCrypt.cpp
++++ b/crypto/fscrypt/FsCrypt.cpp
+@@ -176,8 +176,14 @@ static bool get_ce_key_new_path(const std::string& directory_path,
+ 
+ // Discard all keys but the named one; rename it to canonical name.
+ // No point in acting on errors in this; ignore them.
+-static void fixate_user_ce_key(const std::string& directory_path, const std::string& to_fix,
+-                               const std::vector<std::string>& paths) {
++//
++// DBY-W09: recovery only reads the ROM's keys. Which CE key is current is for the ROM to decide:
++// destroying the others also deletes them in the TEE, which nothing can undo.
++static void fixate_user_ce_key(const std::string& directory_path __unused,
++                               const std::string& to_fix __unused,
++                               const std::vector<std::string>& paths __unused) {
++    LOG(INFO) << "DBY-W09: leaving the user CE keys as they are";
++#if 0
+     for (auto const other_path : paths) {
+         if (other_path != to_fix) {
+             ::destroyKey(other_path);
+@@ -192,6 +198,7 @@ static void fixate_user_ce_key(const std::string& directory_path, const std::str
+         }
+     }
+     ::FsyncDirectory(directory_path);
++#endif
+ }
+ 
+ static bool read_and_fixate_user_ce_key(userid_t user_id,
+@@ -345,7 +352,10 @@ static bool destroy_dir(const std::string& dir) {
+ // NB this assumes that there is only one thread listening for crypt commands, because
+ // it creates keys in a fixed location.
+ static bool create_and_install_user_keys(userid_t user_id, bool create_ephemeral) {
+-    LOG(INFO) << "fscrypt::create_and_install_user_keys";
++    // DBY-W09: a missing key means that /data was not set up or could not be read. A new key made
++    // here would replace the ROM's one.
++    LOG(ERROR) << "DBY-W09: refusing to create keys for user " << user_id << " in recovery";
++    if (true) return false;
+     EncryptionOptions options;
+     if (!get_data_file_encryption_options(&options)) return false;
+     KeyBuffer de_key, ce_key;
+@@ -460,37 +470,20 @@ bool fscrypt_initialize_systemwide_keys() {
+     EncryptionOptions options;
+     if (!get_data_file_encryption_options(&options)) return false;
+ 
++    // DBY-W09: never generate a device key. On a freshly formatted /data the ROM has to do it.
+     KeyBuffer device_key;
+-    if (!retrieveOrGenerateKey(device_key_path, device_key_temp, kEmptyAuthentication,
+-                               makeGen(options), &device_key))
++    if (!::pathExists(device_key_path)) {
++        LOG(ERROR) << "DBY-W09: no device key, /data was not set up by a ROM yet";
+         return false;
++    }
++    if (!retrieveKey(device_key_path, kEmptyAuthentication, &device_key, true)) return false;
+ 
+     EncryptionPolicy device_policy;
+     if (!install_storage_key(DATA_MNT_POINT, options, device_key, &device_policy)) return false;
+ 
+-    std::string options_string;
+-    if (!OptionsToString(device_policy.options, &options_string)) {
+-        LOG(ERROR) << "Unable to serialize options";
+-        return false;
+-    }
+-    std::string options_filename = std::string(DATA_MNT_POINT) + fscrypt_key_mode;
+-    if (!::writeStringToFile(options_string, options_filename)) return false;
+-
+-    std::string ref_filename = std::string(DATA_MNT_POINT) + fscrypt_key_ref;
++    // DBY-W09: the ROM writes the mode, ref and per_boot_ref files on every boot, so leave them.
+     de_key_raw_ref = device_policy.key_raw_ref;
+-    if (!::writeStringToFile(device_policy.key_raw_ref, ref_filename)) return false;
+-    LOG(INFO) << "Wrote system DE key reference to:" << ref_filename;
+-
+-    KeyBuffer per_boot_key;
+-    if (!generateStorageKey(makeGen(options), &per_boot_key)) return false;
+-    EncryptionPolicy per_boot_policy;
+-    if (!install_storage_key(DATA_MNT_POINT, options, per_boot_key, &per_boot_policy)) return false;
+-    std::string per_boot_ref_filename = std::string("/data") + fscrypt_key_per_boot_ref;
+-    if (!::writeStringToFile(per_boot_policy.key_raw_ref, per_boot_ref_filename))
+-        return false;
+-    LOG(INFO) << "Wrote per boot key reference to:" << per_boot_ref_filename;
+-
+-    if (!::FsyncDirectory(device_key_dir)) return false;
++    LOG(INFO) << "Installed the system DE key";
+     return true;
+ }
+ 
+@@ -503,9 +496,6 @@ bool fscrypt_init_user0() {
+     }
+     LOG(INFO) << "fscrypt_init_user0";
+     if (fscrypt_is_native()) {
+-        if (!prepare_dir(user_key_dir, 0700, AID_ROOT, AID_ROOT)) return false;
+-        if (!prepare_dir(user_key_dir + "/ce", 0700, AID_ROOT, AID_ROOT)) return false;
+-        if (!prepare_dir(user_key_dir + "/de", 0700, AID_ROOT, AID_ROOT)) return false;
+         if (!::pathExists(get_de_key_path(0))) {
+             if (!create_and_install_user_keys(0, false)) return false;
+         }
+@@ -845,6 +835,12 @@ bool fscrypt_prepare_user_storage(const std::string& volume_uuid, userid_t user_
+     LOG(INFO) << "fscrypt_prepare_user_storage for volume " << escape_empty(volume_uuid)
+                << ", user " << user_id << ", serial " << serial << ", flags " << flags;
+ 
++    // DBY-W09: the directories exist on every /data that the ROM has booted with. Preparing them
++    // again would apply Android 11 modes and recovery's SELinux labels to an Android 12 ROM that
++    // runs enforcing.
++    LOG(INFO) << "DBY-W09: leaving the user storage as it is";
++    if (true) return true;
++
+     if (flags & android::os::IVold::STORAGE_FLAG_DE) {
+         // DE_sys key
+         auto system_legacy_path = ::BuildDataSystemLegacyPath(user_id);

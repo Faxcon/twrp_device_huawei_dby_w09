@@ -1,0 +1,106 @@
+# Huawei MatePad 11 (DBY-W09) FBE + hardware wrappedkey decryption init
+# Note: /vendor/bin/qseecomd, libQSEEComAPI.so, libdrmfs.so, libdiag.so,
+# liboeminfo.so, libc_secshared.so, libqcbor.so, librpmb.so, libssd.so,
+# libGPreqcancel*.so, libtime_genoff.so and /vendor/bin/oeminfo_nvm_server
+# are already provided by stock recovery_vendor (sda21).
+
+on fs
+    chmod 0660 /dev/qseecom
+    chown system drmrpc /dev/qseecom
+    chmod 0664 /dev/ion
+    chown system system /dev/ion
+
+    mkdir /mnt/vendor/persist 0771 system system
+    mkdir /vendor/firmware_mnt 0771 system system
+    mkdir /vendor/etc/vintf/manifest 0755 root root
+    mkdir /tmp/misc 0770 root root
+    mkdir /tmp/misc/keystore 0770 root root
+
+    # Install DBY-W09 GPFS path config and keymaster@4.0 VINTF fragment
+    # before starting hwservicemanager so it registers IKeymasterDevice@4.0.
+    copy /system/etc/dby_crypto/gpfspath_oem_config.xml /vendor/etc/gpfspath_oem_config.xml
+    chmod 0644 /vendor/etc/gpfspath_oem_config.xml
+    copy /system/etc/dby_crypto/android.hardware.keymaster@4.0-service.xml /vendor/etc/vintf/manifest/android.hardware.keymaster@4.0-service.xml
+    chmod 0644 /vendor/etc/vintf/manifest/android.hardware.keymaster@4.0-service.xml
+
+    setprop ro.boot.dynamic_partitions true
+    setprop ro.crypto.state encrypted
+    setprop ro.crypto.type file
+    setprop ro.crypto.set_dun true
+    setprop ro.crypto.volume.filenames_mode aes-256-cts
+    setprop vendor.gatekeeper.disable_spu true
+
+    # Start them here and not "on init": both our init.rc and Huawei's mount binderfs then. A manager
+    # started in between stays on the first mount, where nobody finds it. Keymaster cannot register
+    # and TWRP aborts with a black screen.
+    start servicemanager
+    start hwservicemanager
+    start vndservicemanager
+
+on property:ro.crypto.state=encrypted && property:ro.crypto.type=file
+    install_keyring
+
+on property:ro.crypto.state=encrypted && property:hwservicemanager.ready=true
+    start dby_prepdecrypt
+
+on property:crypto.ready=1 && property:hwservicemanager.ready=true
+    start dby_qseecomd
+
+on property:sys.listeners.registered=true
+    start keymaster-4-0-qti
+    start gatekeeper-1-0-qti
+
+on property:vendor.sys.listeners.registered=true
+    start keymaster-4-0-qti
+    start gatekeeper-1-0-qti
+
+on property:twrp.all.users.decrypted=true
+    setprop crypto.ready 0
+    stop dby_qseecomd
+    stop keymaster-4-0-qti
+    stop gatekeeper-1-0-qti
+
+service dby_prepdecrypt /system/bin/sh /sbin/dby_prepdecrypt.sh
+    user root
+    group root
+    seclabel u:r:recovery:s0
+    oneshot
+    disabled
+
+service dby_qseecomd /vendor/bin/qseecomd
+    user root
+    group root drmrpc
+    setenv LD_LIBRARY_PATH /vendor/lib64:/system/lib64:/vendor/lib:/system/lib
+    seclabel u:r:recovery:s0
+    oneshot
+    disabled
+
+service keymaster-4-0-qti /system/bin/android.hardware.keymaster@4.0-service-qti
+    user root
+    group root drmrpc
+    setenv LD_LIBRARY_PATH /vendor/lib64:/system/lib64:/vendor/lib:/system/lib
+    seclabel u:r:recovery:s0
+    oneshot
+    disabled
+
+service gatekeeper-1-0-qti /system/bin/android.hardware.gatekeeper@1.0-service-qti
+    user root
+    group root drmrpc
+    setenv LD_LIBRARY_PATH /vendor/lib64:/system/lib64:/vendor/lib:/system/lib
+    seclabel u:r:recovery:s0
+    oneshot
+    disabled
+
+service keystore_auth /system/bin/keystore_auth
+    oneshot
+    user system
+    group root
+    disabled
+    seclabel u:r:recovery:s0
+
+# keystore is started and stopped on demand by TWRP
+service keystore /system/bin/keystore /tmp/misc/keystore
+    user root
+    group root drmrpc readproc log
+    disabled
+    seclabel u:r:recovery:s0

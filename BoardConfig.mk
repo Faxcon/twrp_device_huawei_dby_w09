@@ -62,3 +62,9 @@ TW_INCLUDE_LIBRESETPROP := true
 TW_EXTRA_LANGUAGES := false
 TW_NO_SCREEN_BLANK := true
 ALLOW_MISSING_DEPENDENCIES := true
+
+# FBE + hardware wrappedkey decryption (SM8250 kona, first_api_level=29 -> fscrypt v1)
+TW_INCLUDE_CRYPTO := true
+TW_INCLUDE_CRYPTO_FBE := true
+TW_INCLUDE_FBE_METADATA_DECRYPT := true
+TW_USE_FSCRYPT_POLICY := 1
