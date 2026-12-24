@@ -1,5 +1,7 @@
 # TWRP 3.7.0_11-0 for Huawei MatePad 11 (DBY-W09)
 
+> **Branches** are named after the TWRP source they are for. This is `twrp-11`, for the `twrp-11` manifest.
+>
 > **Encrypted `/data`:** this TWRP opens the encrypted `/data` of LineageOS 19.1, as long as no PIN, pattern or password is set. It needs three things together: the patches of this repository, a recovery kernel with the right version in its header, and a `recovery_vbmeta` you [sign again yourself](#6-sign-recovery_vbmeta-again). The older, simpler version without decryption is the tag [`v29-no-decryption`](https://github.com/Faxcon/twrp_device_huawei_dby_w09/tree/v29-no-decryption).
 
 Device tree, source patches, ramdisk overlay, and repacking script to build a fully functional **TWRP 3.7.0_11-0** recovery for the **Huawei MatePad 11 (2021, `dby_w09`)** — Qualcomm SM8250 (`kona`), `1600×2560` 120Hz Video Mode panel.
@@ -188,7 +190,7 @@ Exact upstream commits verified for this port:
 
 ### 2. Clone This Device Tree & Apply Source Patches
 ```bash
-git clone https://github.com/Faxcon/twrp_device_huawei_dby_w09.git device/huawei/dby_w09
+git clone -b twrp-11 https://github.com/Faxcon/twrp_device_huawei_dby_w09.git device/huawei/dby_w09
 
 for repo in bootable/recovery system/core system/hwservicemanager; do
     git -C $repo apply "$PWD"/device/huawei/dby_w09/patches/${repo//\//_}/*.patch
